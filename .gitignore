@@ -1,2 +1,16 @@
-Files/
+# 仅保存在本机的过程文件
+/.local/
 
+# 编辑器文件
+/.vscode/
+
+# 本机 Codex 规则
+/AGENTS.md
+
+# Rust 构建产物
+/target/
+
+# 本地环境变量与密钥，不忽略示例文件
+.env
+.env.*
+!.env.example
