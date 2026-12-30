@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Stage 2 reference vector</title>
+<pre id="result">running</pre>
+<script>
+function reverseBytes(hex) {
+  return hex.match(/../g).reverse().join("");
+}
+
+function main() {
+  const request = new XMLHttpRequest();
+  request.open("GET", "reference_vector.wasm.b64", false);
+  request.send();
+  const binary = atob(request.responseText);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  const module = new WebAssembly.Module(bytes);
+  let instance;
+  const imports = {
+    eticket: {
+      random_fill(pointer, length) {
+        if (!length) return 0;
+        crypto.getRandomValues(
+          new Uint8Array(instance.exports.memory.buffer, pointer, length),
+        );
+        return 0;
+      },
+    },
+  };
+  instance = new WebAssembly.Instance(module, imports);
+  let digest = "";
+  for (let index = 0; index < 4; index++) {
+    const word = BigInt.asUintN(64, instance.exports.stage2_reference_word(index));
+    digest += reverseBytes(word.toString(16).padStart(16, "0"));
+  }
+  document.getElementById("result").textContent = JSON.stringify({
+    target: "wasm32-unknown-unknown single-thread",
+    user_agent: navigator.userAgent,
+    sha256: digest,
+  }, null, 2);
+}
+
+try {
+  main();
+} catch (error) {
+  document.getElementById("result").textContent = `ERROR: ${error.stack || error}`;
+}
+</script>

@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/crypto-feasibility"]
+members = ["crates/crypto-feasibility", "crates/protocol-reference"]
 resolver = "3"
 
 [profile.release]

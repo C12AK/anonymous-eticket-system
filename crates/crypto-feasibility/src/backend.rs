@@ -89,6 +89,15 @@ unsafe extern "C" {
     fn stage1_p1_compress(out: *mut u8, point: *const BlstP1);
     fn stage1_p1_uncompress(out: *mut BlstP1Affine, input: *const u8) -> BlstError;
     fn stage1_p1_from_affine(out: *mut BlstP1, input: *const BlstP1Affine);
+    fn stage1_p1_in_g1(point: *const BlstP1) -> i32;
+    fn stage1_p1_is_inf(point: *const BlstP1) -> i32;
+    fn stage1_hash_to_g1(
+        out: *mut BlstP1,
+        message: *const u8,
+        message_length: usize,
+        dst: *const u8,
+        dst_length: usize,
+    );
     fn stage1_p2_generator() -> *const BlstP2;
     fn stage1_p2_mult(out: *mut BlstP2, point: *const BlstP2, scalar: *const u8, bits: usize);
     fn stage1_p2_compress(out: *mut u8, point: *const BlstP2);
@@ -166,6 +175,16 @@ impl CheckedScalar {
     pub(crate) fn scalar(&self) -> &SecretScalar {
         &self.scalar
     }
+
+    /// Turns a checked scalar into the ownable secret type after validation.
+    /// Callers must use this only at a public protocol-validation boundary.
+    pub fn into_secret(self) -> Option<SecretScalar> {
+        if bool::from(self.validity) {
+            Some(self.scalar)
+        } else {
+            None
+        }
+    }
 }
 
 impl SecretScalar {
@@ -200,6 +219,14 @@ impl SecretScalar {
     pub fn random(label: &[u8]) -> Result<Self, RandomError> {
         let mut seed = Zeroizing::new([0_u8; 32]);
         fill_os_random(&mut *seed)?;
+        Ok(Self::derive_from_seed(&seed, label))
+    }
+
+    /// Expands an already supplied 32-byte input with the same BLS
+    /// key-generation KDF. Production randomness must come from
+    /// [`SecretScalar::random`] or another reviewed operating-system route;
+    /// this entry point exists so fixed reference vectors can name all inputs.
+    pub fn derive_from_seed(seed: &[u8; 32], label: &[u8]) -> Self {
         let mut scalar = Zeroizing::new(BlstScalar::default());
         // SAFETY: both slices and the output remain live for the call. blst
         // checks the public IKM length and reduces its 48-byte KDF output to a
@@ -216,7 +243,7 @@ impl SecretScalar {
         let mut value = BlstFr::default();
         // SAFETY: key generation writes a canonical little-endian scalar.
         unsafe { stage1_fr_from_scalar(&mut value, &*scalar) };
-        Ok(Self { value })
+        Self { value }
     }
 
     pub fn multiply(&self, other: &Self) -> Self {
@@ -238,6 +265,13 @@ impl SecretScalar {
         let left = self.canonical_bytes();
         let right = other.canonical_bytes();
         left.0.as_ref().ct_eq(right.0.as_ref())
+    }
+
+    /// Returns the canonical 32-byte big-endian scalar without formatting or
+    /// copying it into an ordinary public descriptor. The returned value is
+    /// still secret and clears itself on drop.
+    pub fn to_bytes(&self) -> CanonicalBytes {
+        self.canonical_bytes()
     }
 
     fn little_endian(&self) -> Zeroizing<[u8; 32]> {
@@ -269,8 +303,7 @@ impl CanonicalBytes {
         secret.canonical_bytes()
     }
 
-    #[allow(dead_code)]
-    pub(crate) fn as_bytes(&self) -> &[u8; 32] {
+    pub fn as_bytes(&self) -> &[u8; 32] {
         &self.0
     }
 }
@@ -283,6 +316,10 @@ pub struct SecretBytes {
 }
 
 impl SecretBytes {
+    pub fn from_array(value: [u8; 32]) -> Self {
+        Self { value }
+    }
+
     pub fn random() -> Result<Self, RandomError> {
         let mut value = [0_u8; 32];
         fill_os_random(&mut value)?;
@@ -294,8 +331,7 @@ impl SecretBytes {
         self.value.as_ref().ct_eq(other.value.as_ref())
     }
 
-    #[allow(dead_code)]
-    pub(crate) fn as_bytes(&self) -> &[u8; 32] {
+    pub fn as_bytes(&self) -> &[u8; 32] {
         &self.value
     }
 }
@@ -316,6 +352,22 @@ fn compress(point: &BlstP1) -> [u8; 48] {
     // length.
     unsafe { stage1_p1_compress(output.as_mut_ptr(), point) };
     output
+}
+
+pub fn hash_to_g1(message: &[u8], dst: &[u8]) -> [u8; 48] {
+    let mut point = Zeroizing::new(BlstP1::default());
+    // SAFETY: both slices remain live for the call and the output uses the
+    // exact public blst G1 layout. Hash-to-curve consumes public bytes.
+    unsafe {
+        stage1_hash_to_g1(
+            &mut *point,
+            message.as_ptr(),
+            message.len(),
+            dst.as_ptr(),
+            dst.len(),
+        )
+    };
+    compress(&point)
 }
 
 /// Secp-like secret scalar multiplication in G1. The output is public; all
@@ -380,6 +432,16 @@ pub fn unblind_point(
     let mut point = Zeroizing::new(BlstP1::default());
     // SAFETY: affine was produced by a successful blst uncompress.
     unsafe { stage1_p1_from_affine(&mut *point, &*affine) };
+    // A compressed curve point need not be in the prime-order subgroup, and
+    // infinity is explicitly encoded as a successful decompression. Public
+    // inputs must pass both checks before a secret scalar touches the point.
+    // SAFETY: point is the live projective value produced above.
+    let in_group = unsafe { stage1_p1_in_g1(&*point) } != 0;
+    // SAFETY: point is live for the call.
+    let is_infinity = unsafe { stage1_p1_is_inf(&*point) } != 0;
+    if !in_group || is_infinity {
+        return Err(InvalidPoint);
+    }
     Ok(compress(&multiply_point(&point, factor)))
 }
 
@@ -442,6 +504,9 @@ mod tests {
     #[test]
     fn malformed_points_are_rejected() {
         assert!(unblind_point(&[0xff; 48], &SecretScalar::random(b"test/").unwrap()).is_err());
+        let mut infinity = [0_u8; 48];
+        infinity[0] = 0xc0;
+        assert!(unblind_point(&infinity, &SecretScalar::random(b"test/").unwrap()).is_err());
     }
 
     #[test]

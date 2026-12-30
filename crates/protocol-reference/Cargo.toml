@@ -1,0 +1,13 @@
+[package]
+name = "protocol-reference"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[dependencies]
+blst = "=0.3.17"
+crypto-feasibility = { path = "../crypto-feasibility" }
+sha2 = "=0.10.9"

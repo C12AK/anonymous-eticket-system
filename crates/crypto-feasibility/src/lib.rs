@@ -14,8 +14,8 @@ mod backend;
 mod workload;
 
 pub use backend::{
-    CanonicalBytes, CheckedScalar, RandomError, SecretBytes, SecretScalar, multiply_generator,
-    multiply_generator_g2, unblind_point,
+    CanonicalBytes, CheckedScalar, RandomError, SecretBytes, SecretScalar, hash_to_g1,
+    multiply_generator, multiply_generator_g2, unblind_point,
 };
 pub use workload::{Probe, ProbeOperation};
 

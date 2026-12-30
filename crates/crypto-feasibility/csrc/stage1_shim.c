@@ -57,6 +57,20 @@ void stage1_p1_from_affine(blst_p1 *out, const blst_p1_affine *input)
 {   blst_p1_from_affine(out, input);
 }
 
+int stage1_p1_in_g1(const blst_p1 *point)
+{   return blst_p1_in_g1(point);
+}
+
+int stage1_p1_is_inf(const blst_p1 *point)
+{   return blst_p1_is_inf(point);
+}
+
+void stage1_hash_to_g1(blst_p1 *out, const unsigned char *message,
+                       size_t message_len, const unsigned char *dst,
+                       size_t dst_len)
+{   blst_hash_to_g1(out, message, message_len, dst, dst_len, NULL, 0);
+}
+
 const blst_p2 *stage1_p2_generator(void)
 {   return blst_p2_generator();
 }

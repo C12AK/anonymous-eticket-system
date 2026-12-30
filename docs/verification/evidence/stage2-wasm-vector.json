@@ -1,0 +1,5 @@
+{
+  "target": "wasm32-unknown-unknown single-thread",
+  "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+  "sha256": "6ff528d4a612d486fc998932e0e6c27f6f33db2b5d505b873a3f373fc4f1e4ea"
+}
