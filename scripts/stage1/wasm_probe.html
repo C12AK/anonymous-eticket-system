@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Stage 1 WASM probe</title>
+<pre id="result">running</pre>
+<script>
+const operations = [
+  "normalize",
+  "group_scalar_multiply",
+  "g2_scalar_multiply",
+  "inverse",
+  "blind",
+  "unblind",
+  "random_scalar",
+  "random_bytes",
+  "compare",
+  "clear",
+];
+const warmup = 20;
+const samples = 200;
+
+let instance;
+const imports = {
+  eticket: {
+    random_fill(pointer, length) {
+      if (!length) return 0;
+      const view = new Uint8Array(instance.exports.memory.buffer, pointer, length);
+      crypto.getRandomValues(view);
+      return 0;
+    },
+  },
+};
+
+function percentile(sorted, numerator) {
+  return sorted[Math.floor((sorted.length - 1) * numerator / 100)];
+}
+
+function batch(handle, operation) {
+  const start = performance.now();
+  // WebAssembly u64 values become BigInt in JavaScript. The evidence
+  // checksum is one of 0..64, so conversion here is exact and public.
+  const checksum = Number(instance.exports.stage1_probe_measure(handle, operation));
+  return { elapsed: (performance.now() - start) * 1e6, checksum };
+}
+
+function main() {
+  // --dump-dom returns when parsing completes. Synchronous loading keeps the
+  // probe entirely inside that parse so the returned document has results.
+  const request = new XMLHttpRequest();
+  request.open("GET", "crypto_feasibility.wasm.b64", false);
+  request.send();
+  const binary = atob(request.responseText);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  instance = new WebAssembly.Instance(
+    new WebAssembly.Module(bytes),
+    imports,
+  );
+  const handle = instance.exports.stage1_probe_new();
+  if (!handle) throw new Error("OS random source unavailable");
+
+  const results = [];
+  for (let operation = 0; operation < operations.length; operation++) {
+    for (let i = 0; i < warmup; i++) {
+      if (!batch(handle, operation).checksum) {
+        throw new Error(`${operations[operation]} checksum is zero`);
+      }
+    }
+    const elapsed = [];
+    let checksum = 0;
+    for (let i = 0; i < samples; i++) {
+      const measured = batch(handle, operation);
+      elapsed.push(measured.elapsed);
+      checksum = measured.checksum;
+    }
+    elapsed.sort((left, right) => left - right);
+    if (!checksum) throw new Error(`${operations[operation]} checksum is zero`);
+    results.push({
+      operation: operations[operation],
+      samples,
+      min_ns: elapsed[0],
+      p50_ns: percentile(elapsed, 50),
+      p95_ns: percentile(elapsed, 95),
+      p99_ns: percentile(elapsed, 99),
+      max_ns: elapsed[elapsed.length - 1],
+      checksum,
+    });
+  }
+  instance.exports.stage1_probe_free(handle);
+  document.getElementById("result").textContent = JSON.stringify({
+    target: "wasm32-unknown-unknown single-thread",
+    user_agent: navigator.userAgent,
+    samples_per_batch: 64,
+    results,
+  }, null, 2);
+}
+
+try {
+  main();
+} catch (error) {
+  document.getElementById("result").textContent = `ERROR: ${error.stack || error}`;
+}
+</script>

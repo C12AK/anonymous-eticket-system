@@ -1,0 +1,107 @@
+{
+  "target": "wasm32-unknown-unknown single-thread",
+  "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
+  "samples_per_batch": 64,
+  "results": [
+    {
+      "operation": "normalize",
+      "samples": 200,
+      "min_ns": 0,
+      "p50_ns": 0,
+      "p95_ns": 100000.00009313226,
+      "p99_ns": 100000.00009313226,
+      "max_ns": 100000.00009313226,
+      "checksum": 64
+    },
+    {
+      "operation": "group_scalar_multiply",
+      "samples": 200,
+      "min_ns": 17200000.000186265,
+      "p50_ns": 17400000.0001397,
+      "p95_ns": 17600000.000093132,
+      "p99_ns": 18100000.000093132,
+      "max_ns": 18399999.999906868,
+      "checksum": 64
+    },
+    {
+      "operation": "g2_scalar_multiply",
+      "samples": 200,
+      "min_ns": 38299999.999813735,
+      "p50_ns": 38599999.9998603,
+      "p95_ns": 38899999.99990687,
+      "p99_ns": 39099999.9998603,
+      "max_ns": 41399999.99990687,
+      "checksum": 64
+    },
+    {
+      "operation": "inverse",
+      "samples": 200,
+      "min_ns": 99999.99986030161,
+      "p50_ns": 200000.00018626451,
+      "p95_ns": 300000.0000465661,
+      "p99_ns": 300000.0000465661,
+      "max_ns": 399999.99990686774,
+      "checksum": 64
+    },
+    {
+      "operation": "blind",
+      "samples": 200,
+      "min_ns": 17399999.999906868,
+      "p50_ns": 17500000,
+      "p95_ns": 17699999.999953434,
+      "p99_ns": 17800000.000046566,
+      "max_ns": 17899999.999906868,
+      "checksum": 64
+    },
+    {
+      "operation": "unblind",
+      "samples": 200,
+      "min_ns": 19599999.9998603,
+      "p50_ns": 19800000.000046566,
+      "p95_ns": 20000000,
+      "p99_ns": 20100000.000093132,
+      "max_ns": 21800000.000046566,
+      "checksum": 64
+    },
+    {
+      "operation": "random_scalar",
+      "samples": 200,
+      "min_ns": 0,
+      "p50_ns": 199999.99995343387,
+      "p95_ns": 200000.00018626451,
+      "p99_ns": 300000.0000465661,
+      "max_ns": 500000,
+      "checksum": 64
+    },
+    {
+      "operation": "random_bytes",
+      "samples": 200,
+      "min_ns": 0,
+      "p50_ns": 0,
+      "p95_ns": 100000.00009313226,
+      "p99_ns": 100000.00009313226,
+      "max_ns": 300000.0000465661,
+      "checksum": 64
+    },
+    {
+      "operation": "compare",
+      "samples": 200,
+      "min_ns": 0,
+      "p50_ns": 0,
+      "p95_ns": 99999.99986030161,
+      "p99_ns": 100000.00009313226,
+      "max_ns": 100000.00009313226,
+      "checksum": 64
+    },
+    {
+      "operation": "clear",
+      "samples": 200,
+      "min_ns": 0,
+      "p50_ns": 0,
+      "p95_ns": 0,
+      "p99_ns": 0,
+      "max_ns": 100000.00009313226,
+      "checksum": 64
+    }
+  ]
+}

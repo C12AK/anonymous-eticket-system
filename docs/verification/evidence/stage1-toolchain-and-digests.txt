@@ -1,0 +1,32 @@
+rustc 1.100.1 (20ddd0171 2026-11-25)
+cargo 1.100.1 (3acc79c0c 2026-11-05)
+aarch64-apple-darwin
+wasm32-unknown-unknown
+crypto-feasibility v0.1.0 
+├── blst v0.3.17
+│   ├── threadpool v1.8.1
+│   │   └── num_cpus v1.17.0
+│   │       └── libc v0.2.192
+│   └── zeroize v1.9.2
+│       └── zeroize_derive v1.5.0 (proc-macro)
+│           ├── proc-macro2 v1.0.113
+│           │   └── unicode-ident v1.0.27
+│           ├── quote v1.0.47
+│           │   └── proc-macro2 v1.0.113 (*)
+│           └── syn v2.0.119
+│               ├── proc-macro2 v1.0.113 (*)
+│               ├── quote v1.0.47 (*)
+│               └── unicode-ident v1.0.27
+│   [build-dependencies]
+│   └── cc v1.16.0
+│       ├── find-msvc-tools v0.1.18
+│       └── shlex v2.0.1
+├── getrandom v0.4.4
+│   ├── cfg-if v1.0.5
+│   └── libc v0.2.192
+├── subtle v2.6.1
+└── zeroize v1.9.2 (*)
+[build-dependencies]
+└── cc v1.16.0 (*)
+native probe sha256: 9321435358e44d318db04e931ff473f373e6456f035194346503ce2403c50ec6
+single-thread WASM sha256: 5e39db51d2c1b15bbd2207d2d4bedfda5f765dbd9c111ea98fce6ec411a3f846
