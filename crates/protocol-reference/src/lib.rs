@@ -4,6 +4,7 @@
 mod attributes;
 mod codec;
 mod crypto;
+mod lifecycle;
 mod pachirisu;
 mod vector;
 
@@ -17,13 +18,19 @@ pub use crypto::{
     BLS_HASH_TO_G1_DST, BlsPublicKey, bls_blind, bls_hash_to_g1, bls_public_key, bls_sign,
     bls_unblind, bls_verify,
 };
+pub use lifecycle::{
+    DELTA_HUNDREDTHS, FINAL_K, GroupStatus, KeyGroup, KeyLifecycle, LifecycleError,
+    MAX_N_BY_RESOURCE, MAX_SESSIONS_PER_KEY_GROUP, N_BY_SEQUENCE, Reservation,
+    TARGET_CUT_AND_CHOOSE_BITS, THETA, n_for_sequence, production_parameters,
+};
 pub use pachirisu::{
     BusinessMessage, CandidateOpening, Credential, DevelopmentParameters, IssuerSession,
     Presentation, ReferenceIssuance, ReferencePublicKeys, ServiceRole, issue_reference,
     required_attribute_mask, verify_presentation,
 };
 pub use vector::{
-    REFERENCE_VECTOR_SEED, ReferenceVector, reference_vector, reference_vector_digest,
+    REFERENCE_VECTOR_SEED, ReferenceVector, production_keygen_prefix_word, production_profile_word,
+    reference_vector, reference_vector_digest,
 };
 
 #[cfg(target_arch = "wasm32")]
@@ -45,4 +52,16 @@ pub extern "C" fn stage2_reference_word(index: u32) -> u64 {
         return 0;
     };
     u64::from_le_bytes(bytes.try_into().unwrap())
+}
+
+#[cfg(target_arch = "wasm32")]
+#[unsafe(no_mangle)]
+pub extern "C" fn stage3_production_profile_word() -> u64 {
+    production_profile_word()
+}
+
+#[cfg(target_arch = "wasm32")]
+#[unsafe(no_mangle)]
+pub extern "C" fn stage3_production_keygen_prefix_word() -> u64 {
+    production_keygen_prefix_word()
 }

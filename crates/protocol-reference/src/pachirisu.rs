@@ -13,6 +13,7 @@ use crate::crypto::{
     bls_blind, bls_hash_to_g1, bls_public_key, bls_sign, bls_unblind, bls_verify,
     canonical_scalar_bytes, hash_j_commit, hash_j_index, hash_parts,
 };
+use crate::lifecycle::{FINAL_K, MAX_N_BY_RESOURCE};
 
 const BUSINESS_DOMAIN: &[u8] = b"ETICKET-PACHIRISU-V1/BUSINESS";
 const REFERENCE_RANDOM_DOMAIN: &[u8] = b"ETICKET-PACHIRISU-V1/REFERENCE-RANDOM-ONLY";
@@ -102,12 +103,12 @@ impl DevelopmentParameters {
 
     pub fn validate(self) -> Result<(), ProtocolError> {
         require(
-            (1..=16).contains(&self.k),
-            "development K is outside 1..=16",
+            (1..=FINAL_K).contains(&self.k),
+            "K is outside the implemented protocol range",
         )?;
         require(
-            (2..=64).contains(&self.n),
-            "development N is outside 2..=64",
+            (2..=MAX_N_BY_RESOURCE).contains(&self.n),
+            "N is outside the implemented protocol range",
         )
     }
 }
@@ -392,7 +393,7 @@ impl IssuerSession {
             .as_ref()
             .expect("phase guarantees commitments");
         let public_key = &self.public_keys.keys[self.current_layer];
-        let mut opened = [false; 64];
+        let mut opened = vec![false; self.parameters.n as usize];
 
         for opening in openings {
             let CandidateOpeningFields {
