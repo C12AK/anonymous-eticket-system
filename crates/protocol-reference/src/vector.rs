@@ -4,7 +4,7 @@ use sha2::{Digest, Sha256};
 use crate::attributes::AttributeVector;
 use crate::bls_public_key;
 use crate::codec::ProtocolError;
-use crate::lifecycle::{FINAL_K, MAX_SESSIONS_PER_KEY_GROUP, N_BY_SEQUENCE};
+use crate::lifecycle::{FINAL_K, MAX_SESSIONS_PER_KEY_GROUP, N_BY_SEQUENCE, production_parameters};
 use crate::pachirisu::{
     BusinessMessage, DevelopmentParameters, Presentation, ReferencePublicKeys, ServiceRole,
     issue_reference, required_attribute_mask, verify_presentation,
@@ -49,10 +49,11 @@ pub fn reference_vector_digest() -> [u8; 32] {
     hasher.finalize().into()
 }
 
-/// Exercises one complete K=182, N=54 session and public verification.
+/// Exercises one complete K=182, N=65 session and public verification.
 /// The return value is the first 64 bits of the canonical presentation
 /// digest and is not a production protocol value.
 pub fn production_profile_word() -> u64 {
+    production_parameters().expect("formal production parameter gate must pass");
     let attributes = AttributeVector::new(34, b"area-west".to_vec(), 2027, 2, true, false, true)
         .expect("fixed production-profile workload is valid");
     let business = BusinessMessage::new(ServiceRole::Infectious, b"institution-alpha")
@@ -61,7 +62,7 @@ pub fn production_profile_word() -> u64 {
         k: FINAL_K,
         n: N_BY_SEQUENCE[MAX_SESSIONS_PER_KEY_GROUP as usize - 1],
     };
-    let issuance = issue_reference(&[0x55; 32], parameters, attributes, business)
+    let issuance = issue_reference(&[0x55; 32], parameters, attributes, business.clone())
         .expect("production-profile protocol workload succeeds");
     let mask =
         required_attribute_mask(ServiceRole::Infectious, true).expect("fixed policy is valid");
@@ -70,8 +71,14 @@ pub fn production_profile_word() -> u64 {
         .present(mask)
         .expect("fixed mask is valid");
     let encoded = presentation.encode().expect("fixed presentation encodes");
-    verify_presentation(&presentation, &issuance.public_keys, parameters, mask)
-        .expect("production-profile verification succeeds");
+    verify_presentation(
+        &presentation,
+        &issuance.public_keys,
+        parameters,
+        &business,
+        true,
+    )
+    .expect("production-profile verification succeeds");
     let digest: [u8; 32] = Sha256::digest(encoded).into();
     u64::from_le_bytes(digest[..8].try_into().unwrap())
 }

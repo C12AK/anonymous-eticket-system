@@ -80,7 +80,7 @@ fn main() {
     let parameters = DevelopmentParameters { k: FINAL_K, n };
 
     let issue_start = Instant::now();
-    let issuance = issue_reference(&[0x55; 32], parameters, attributes, business).unwrap();
+    let issuance = issue_reference(&[0x55; 32], parameters, attributes, business.clone()).unwrap();
     let issue_ns = issue_start.elapsed().as_nanos();
     let peak_bytes = PEAK_BYTES.load(Ordering::Relaxed).saturating_sub(baseline);
 
@@ -89,7 +89,14 @@ fn main() {
     let encoded = presentation.encode().unwrap();
     let presentation_sha256: [u8; 32] = Sha256::digest(&encoded).into();
     let verify_start = Instant::now();
-    verify_presentation(&presentation, &issuance.public_keys, parameters, mask).unwrap();
+    verify_presentation(
+        &presentation,
+        &issuance.public_keys,
+        parameters,
+        &business,
+        true,
+    )
+    .unwrap();
     let verify_ns = verify_start.elapsed().as_nanos();
 
     let g1_multiplications = u64::from(FINAL_K) * (2 * u64::from(parameters.n) + 1);

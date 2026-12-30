@@ -2,10 +2,10 @@
   "target": "wasm32-unknown-unknown single-thread",
   "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/159.0.0.0 Safari/537.36",
   "K": 182,
-  "N": 54,
-  "issue_and_public_verify_ns": 14137500000,
-  "standby_keygen_ns": 158900000.00037253,
+  "N": 65,
+  "issue_and_public_verify_ns": 16768400000.000372,
+  "standby_keygen_ns": 160200000.0011176,
   "wasm_memory_bytes": 1376256,
-  "presentation_sha256_prefix": "5026c0ce9e29192c",
+  "presentation_sha256_prefix": "f6a015be77296eb5",
   "standby_keygen_sha256_prefix": "0a7fb53712f9f00c"
 }

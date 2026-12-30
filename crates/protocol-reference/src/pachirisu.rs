@@ -1,8 +1,8 @@
 use crypto_feasibility::{SecretBytes, SecretScalar};
 
 use crate::attributes::{
-    AID_POSITION, ATTRIBUTE_COUNT, AttributeCommitment, AttributeOpening, AttributeVector,
-    INFECTIOUS_POSITION, MENTAL_POSITION, VALID_UNTIL_POSITION, verify_opening,
+    AID_POSITION, ATTRIBUTE_COUNT, AttributeCommitment, AttributeOpening, AttributeValue,
+    AttributeVector, INFECTIOUS_POSITION, MENTAL_POSITION, VALID_UNTIL_POSITION, verify_opening,
 };
 use crate::codec::{
     DIGEST_BYTES, G1_BYTES, MAX_IDENTIFIER_BYTES, PROTOCOL_VERSION, ProtocolError, Reader, Writer,
@@ -293,9 +293,18 @@ impl IssuerSession {
         registered: AttributeVector,
         parameters: DevelopmentParameters,
     ) -> Result<Self, ProtocolError> {
+        Self::new_reference_with_group_seed(seed, seed, registered, parameters)
+    }
+
+    fn new_reference_with_group_seed(
+        group_seed: &[u8; 32],
+        session_seed: &[u8; 32],
+        registered: AttributeVector,
+        parameters: DevelopmentParameters,
+    ) -> Result<Self, ProtocolError> {
         parameters.validate()?;
-        let mut signer_random = ReferenceRandom::new(seed, b"issuer");
-        let mut session_random = ReferenceRandom::new(seed, b"session-seeds");
+        let mut signer_random = ReferenceRandom::new(group_seed, b"issuer");
+        let mut session_random = ReferenceRandom::new(session_seed, b"session-seeds");
         let mut secret_keys = Vec::with_capacity(parameters.k as usize);
         let mut public_keys = Vec::with_capacity(parameters.k as usize);
         let mut seeds = Vec::with_capacity(parameters.k as usize);
@@ -547,7 +556,14 @@ impl Credential {
         parameters: DevelopmentParameters,
     ) -> Result<(), ProtocolError> {
         let presentation = self.present(0b0011_1111)?;
-        verify_presentation(&presentation, public_keys, parameters, 0b0011_1111)
+        verify_presentation_without_common_vector_check(
+            &presentation,
+            public_keys,
+            parameters,
+            0b0011_1111,
+        )?;
+        verify_common_disclosed_vector(&presentation)?;
+        Ok(())
     }
 }
 
@@ -635,9 +651,46 @@ pub fn issue_reference(
     registered: AttributeVector,
     business: BusinessMessage,
 ) -> Result<ReferenceIssuance, ProtocolError> {
+    issue_reference_with_seeds(seed, seed, seed, parameters, registered, business, None)
+}
+
+#[cfg(test)]
+fn issue_reference_with_retained_override(
+    seed: &[u8; 32],
+    parameters: DevelopmentParameters,
+    registered: AttributeVector,
+    business: BusinessMessage,
+    retained_override: Option<(u8, AttributeVector)>,
+) -> Result<ReferenceIssuance, ProtocolError> {
+    issue_reference_with_seeds(
+        seed,
+        seed,
+        seed,
+        parameters,
+        registered,
+        business,
+        retained_override,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn issue_reference_with_seeds(
+    group_seed: &[u8; 32],
+    session_seed: &[u8; 32],
+    user_seed: &[u8; 32],
+    parameters: DevelopmentParameters,
+    registered: AttributeVector,
+    business: BusinessMessage,
+    retained_override: Option<(u8, AttributeVector)>,
+) -> Result<ReferenceIssuance, ProtocolError> {
     parameters.validate()?;
-    let mut session = IssuerSession::new_reference(seed, registered.clone(), parameters)?;
-    let mut user_random = ReferenceRandom::new(seed, b"user");
+    let mut session = IssuerSession::new_reference_with_group_seed(
+        group_seed,
+        session_seed,
+        registered.clone(),
+        parameters,
+    )?;
+    let mut user_random = ReferenceRandom::new(user_seed, b"user");
     let mut signatures = Vec::with_capacity(parameters.k as usize);
     let mut etas = Vec::with_capacity(parameters.k as usize);
     let mut roots = Vec::with_capacity(parameters.k as usize);
@@ -684,8 +737,17 @@ pub fn issue_reference(
                     (candidate * ATTRIBUTE_COUNT + position) as u32,
                 );
             }
+            let candidate_attributes = match retained_override.as_ref() {
+                Some((override_layer, values))
+                    if *override_layer == layer
+                        && session.retained[layer as usize] == candidate as u32 =>
+                {
+                    values.clone()
+                }
+                _ => registered.clone(),
+            };
             let attributes = AttributeCommitment::with_salts(
-                registered.clone(),
+                candidate_attributes,
                 salts.map(SecretBytes::from_array),
             )?;
             let upsilon = hash_sign_message(&public_key, &mu, attributes.root());
@@ -744,7 +806,32 @@ pub fn issue_reference(
     })
 }
 
+/// Verifies a presentation for the service identified by authentication.
+/// `expected_business` must be constructed from the authenticated institution
+/// and fixed service role, never from an untrusted request field. The attribute
+/// policy is derived from that trusted role and the fee-reduction condition.
 pub fn verify_presentation(
+    presentation: &Presentation,
+    public_keys: &ReferencePublicKeys,
+    parameters: DevelopmentParameters,
+    expected_business: &BusinessMessage,
+    requests_fee_reduction: bool,
+) -> Result<Vec<(u8, AttributeValue)>, ProtocolError> {
+    require(
+        presentation.business == *expected_business,
+        "business message does not match authenticated institution and role",
+    )?;
+    let required_mask = required_attribute_mask(expected_business.role(), requests_fee_reduction)?;
+    verify_presentation_without_common_vector_check(
+        presentation,
+        public_keys,
+        parameters,
+        required_mask,
+    )?;
+    verify_common_disclosed_vector(presentation)
+}
+
+fn verify_presentation_without_common_vector_check(
     presentation: &Presentation,
     public_keys: &ReferencePublicKeys,
     parameters: DevelopmentParameters,
@@ -794,6 +881,23 @@ pub fn verify_presentation(
     Ok(())
 }
 
+fn verify_common_disclosed_vector(
+    presentation: &Presentation,
+) -> Result<Vec<(u8, AttributeValue)>, ProtocolError> {
+    let first = presentation
+        .openings
+        .first()
+        .ok_or(ProtocolError("presentation has no disclosed vector"))?
+        .disclosed()?;
+    for opening in &presentation.openings[1..] {
+        require(
+            opening.disclosed()? == first,
+            "disclosed attribute values differ between layers",
+        )?;
+    }
+    Ok(first)
+}
+
 pub fn required_attribute_mask(
     role: ServiceRole,
     requests_fee_reduction: bool,
@@ -820,6 +924,7 @@ pub fn required_attribute_mask(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lifecycle::N_BY_SEQUENCE;
 
     fn values() -> AttributeVector {
         AttributeVector::new(34, b"area-west".to_vec(), 2027, 2, true, false, true).unwrap()
@@ -850,13 +955,22 @@ mod tests {
             (ServiceRole::MentalSupport, true, 0b0011_0100),
             (ServiceRole::Aid, false, 0b0010_0100),
         ] {
+            let expected_business = business(role);
+            let issuance = issue_reference(
+                &[7; 32],
+                DevelopmentParameters::REFERENCE,
+                values(),
+                expected_business.clone(),
+            )
+            .unwrap();
             assert_eq!(required_attribute_mask(role, waiver).unwrap(), mask);
             let presentation = issuance.credential.present(mask).unwrap();
             verify_presentation(
                 &presentation,
                 &issuance.public_keys,
                 DevelopmentParameters::REFERENCE,
-                mask,
+                &expected_business,
+                waiver,
             )
             .unwrap();
             let encoded = presentation.encode().unwrap();
@@ -866,12 +980,55 @@ mod tests {
     }
 
     #[test]
+    fn fixed_key_group_completes_five_formal_sessions_and_verifies_every_ticket() {
+        let group_seed = [0x71; 32];
+        let registered = values();
+        let expected_business = business(ServiceRole::Infectious);
+        let mask = required_attribute_mask(ServiceRole::Infectious, true).unwrap();
+        let mut group_public_keys = None;
+
+        for (session, n) in N_BY_SEQUENCE.into_iter().enumerate() {
+            let session_seed = [(0x80 + session) as u8; 32];
+            let user_seed = [(0x90 + session) as u8; 32];
+            let issuance = issue_reference_with_seeds(
+                &group_seed,
+                &session_seed,
+                &user_seed,
+                DevelopmentParameters { k: FINAL_K, n },
+                registered.clone(),
+                expected_business.clone(),
+                None,
+            )
+            .unwrap();
+
+            if let Some(expected_keys) = &group_public_keys {
+                assert_eq!(&issuance.public_keys, expected_keys);
+            } else {
+                group_public_keys = Some(issuance.public_keys.clone());
+            }
+
+            let presentation = issuance.credential.present(mask).unwrap();
+            verify_presentation(
+                &presentation,
+                &issuance.public_keys,
+                DevelopmentParameters { k: FINAL_K, n },
+                &expected_business,
+                true,
+            )
+            .unwrap();
+        }
+
+        assert!(group_public_keys.is_some());
+    }
+
+    #[test]
     fn presentation_rejects_extra_fields_and_changed_public_bytes() {
+        let expected_business = business(ServiceRole::MentalSupport);
         let issuance = issue_reference(
             &[7; 32],
             DevelopmentParameters::REFERENCE,
             values(),
-            business(ServiceRole::MentalSupport),
+            expected_business.clone(),
         )
         .unwrap();
         let mask = required_attribute_mask(ServiceRole::MentalSupport, false).unwrap();
@@ -882,7 +1039,8 @@ mod tests {
                 &too_much,
                 &issuance.public_keys,
                 DevelopmentParameters::REFERENCE,
-                mask,
+                &expected_business,
+                false,
             )
             .is_err()
         );
@@ -894,7 +1052,8 @@ mod tests {
                 &changed,
                 &issuance.public_keys,
                 DevelopmentParameters::REFERENCE,
-                mask,
+                &expected_business,
+                false,
             )
             .is_err()
         );
@@ -906,7 +1065,8 @@ mod tests {
                 &changed_root,
                 &issuance.public_keys,
                 DevelopmentParameters::REFERENCE,
-                mask,
+                &expected_business,
+                false,
             )
             .is_err()
         );
@@ -918,7 +1078,8 @@ mod tests {
                 &issuance.credential.present(mask).unwrap(),
                 &changed_keys,
                 DevelopmentParameters::REFERENCE,
-                mask,
+                &expected_business,
+                false,
             )
             .is_err()
         );
@@ -926,11 +1087,12 @@ mod tests {
 
     #[test]
     fn layers_cannot_be_reordered_or_taken_from_another_ticket() {
+        let expected_business = business(ServiceRole::Infectious);
         let first = issue_reference(
             &[7; 32],
             DevelopmentParameters::REFERENCE,
             values(),
-            business(ServiceRole::Infectious),
+            expected_business.clone(),
         )
         .unwrap();
         let second = issue_reference(
@@ -953,7 +1115,8 @@ mod tests {
                 &reordered,
                 &first.public_keys,
                 DevelopmentParameters::REFERENCE,
-                mask,
+                &expected_business,
+                false,
             )
             .is_err()
         );
@@ -965,7 +1128,8 @@ mod tests {
                 &spliced,
                 &first.public_keys,
                 DevelopmentParameters::REFERENCE,
-                mask,
+                &expected_business,
+                false,
             )
             .is_err()
         );
@@ -974,7 +1138,8 @@ mod tests {
                 &second_presentation,
                 &first.public_keys,
                 DevelopmentParameters::REFERENCE,
-                mask,
+                &expected_business,
+                false,
             )
             .is_err()
         );
@@ -987,9 +1152,93 @@ mod tests {
                 &rebound,
                 &first.public_keys,
                 DevelopmentParameters::REFERENCE,
-                mask,
+                &expected_business,
+                false,
             )
             .is_err()
+        );
+    }
+
+    #[test]
+    fn verifier_requires_the_authenticated_institution_and_role() {
+        let issuing_institution = business(ServiceRole::Infectious);
+        let issuance = issue_reference(
+            &[7; 32],
+            DevelopmentParameters::REFERENCE,
+            values(),
+            issuing_institution.clone(),
+        )
+        .unwrap();
+        let mask = required_attribute_mask(ServiceRole::Infectious, false).unwrap();
+        let presentation = issuance.credential.present(mask).unwrap();
+
+        assert!(
+            verify_presentation(
+                &presentation,
+                &issuance.public_keys,
+                DevelopmentParameters::REFERENCE,
+                &BusinessMessage::new(ServiceRole::Infectious, b"institution-beta").unwrap(),
+                false,
+            )
+            .is_err()
+        );
+        assert!(
+            verify_presentation(
+                &presentation,
+                &issuance.public_keys,
+                DevelopmentParameters::REFERENCE,
+                &BusinessMessage::new(ServiceRole::MentalSupport, b"institution-alpha").unwrap(),
+                false,
+            )
+            .is_err()
+        );
+        verify_presentation(
+            &presentation,
+            &issuance.public_keys,
+            DevelopmentParameters::REFERENCE,
+            &issuing_institution,
+            false,
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn layers_with_valid_signatures_but_different_disclosed_values_are_rejected() {
+        let registered = values();
+        let wrong_registered =
+            AttributeVector::new(34, b"area-west".to_vec(), 2027, 2, true, true, true).unwrap();
+        let expected_business = business(ServiceRole::MentalSupport);
+        let issuance = issue_reference_with_retained_override(
+            &[7; 32],
+            DevelopmentParameters::REFERENCE,
+            registered,
+            expected_business.clone(),
+            Some((0, wrong_registered)),
+        )
+        .unwrap();
+        let mask = required_attribute_mask(ServiceRole::MentalSupport, false).unwrap();
+        let presentation = issuance.credential.present(mask).unwrap();
+
+        // Without the common-vector rule, every layer has its own valid
+        // opening and signature even though the disclosed values differ.
+        verify_presentation_without_common_vector_check(
+            &presentation,
+            &issuance.public_keys,
+            DevelopmentParameters::REFERENCE,
+            mask,
+        )
+        .unwrap();
+        assert_eq!(
+            verify_presentation(
+                &presentation,
+                &issuance.public_keys,
+                DevelopmentParameters::REFERENCE,
+                &expected_business,
+                false,
+            ),
+            Err(ProtocolError(
+                "disclosed attribute values differ between layers"
+            ))
         );
     }
 
